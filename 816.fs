@@ -73,7 +73,7 @@ hex
     dup c@ swap 1+ c@          \ retrieve: length opcode
     tc,                        \ write opcode: length
     1- ?dup if
-        1 ?do
+        0 ?do
             dup 0ff and tc,
             8 rshift
         loop drop then ;
@@ -211,15 +211,12 @@ hex
 
 030 :r    bmi.r    038 :.    sec..    040 :.    rti..
 031 :diy  and.diy  039 :ay   and.ay   041 :dxi  eor.dxi
-032 :di   and.di   03a :.    dec..    ( 042  )
+032 :di   and.di   03a :.    dec..    042 :#    wdm.#
 033 :siy  and.siy  03b :.    tsc..    043 :s    eor.s
 034 :dx   bit.dx   03c :ax   bit.ax   044 :=    mvp
 035 :dx   and.dx   03d :ax   and.ax   045 :d    eor.d
 036 :dx   rol.dx   03e :ax   rol.ax   046 :d    lsr.d
 037 :dily and.dily 03f :lx   and.lx   047 :dil  eor.dil
-
-: wdm.# 42 tc, tc,
-  ." wdm insn" cr ;
 
 048 :.    pha..    050 :r    bvc.r    058 :.    cli..
 049 :#m   eor.#m   051 :diy  eor.diy  059 :ay   eor.ay
@@ -306,7 +303,7 @@ hex
 0f0 :r    beq.r    0f8 :.    sed..
 0f1 :diy  sbc.diy  0f9 :ay   sbc.ay
 0f2 :di   sbc.di   0fa :.    plx..
-0f3 :siy  sbc.siy  ( 0fb  )
+0f3 :siy  sbc.siy  ( 0fb xce )
 0f4 :##   phe.##   0fc :axi  jsr.axi
 0f5 :dx   sbc.dx   0fd :ax   sbc.ax
 0f6 :dx   inc.dx   0fe :ax   inc.ax
@@ -404,36 +401,17 @@ ap" TCDTCSTDCTRBTSBTSCTSXTXATXSTXYTYATYXWAIWDMXBAXCE"
 : patch-branch ( dest ta -- )
     >r r@ 2 + - r> 1+ tc! ;
 
-: begin, ( -- ta _begin ) there _begin ;
-: until, ( ta _begin cc -- ) swap !_begin notcc condbranch ;
+: begin, ( -- ta _begin )
+    there _begin ;
+: until, ( ta _begin cc -- )
+    swap !_begin notcc condbranch ;
 : again, ( ta _begin -- ) !_begin leap ;
-: if, ( cc -- ta _if ) notcc (placeholder) swap condbranch there 2 - _if ;
-: else, ( ta _if -- ta _if ) !_if (placeholder) bra.r there 2 - swap there swap patch-branch _if ;
+: if, ( cc -- ta _if )
+    notcc (placeholder) swap condbranch
+    there 2 - _if ;
+: else, ( ta _if -- ta _if )
+    !_if (placeholder) bra.r
+    there 2 - swap there swap patch-branch _if ;
 : then, ( ta _if -- ) !_if there swap patch-branch ;
 : while, ( ta _begin cc -- ta ta _while ) swap !_begin if, swap _while ;
 : repeat, ( ta ta _while -- ) !_while again, then, ;
-
-      0 tdp !
-  0f000 origin!
-        sec..
-        xce..
-     56 lda.#m
-        clc..
-        xce..
-     56 lda.#m
-     20 rep.#
-   3456 lda.#m
-     56 ldx.#x
-     10 rep.#
-   3456 ldx.#x
-     30 sep.#
-     10 ldx.#x
-    'A' lda.#m
-        begin,
-     44 sta.dxi
-        dex..
-     eq until,
-
-begin, nop.. nop.. nop.. again,
-
-save-buffers bye
