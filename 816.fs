@@ -15,6 +15,9 @@
 \            origin!        update target dp vs target assembly
 \                               origin offset
 
+warnings @
+0 warnings !
+
 flush
 use target.fb
 
@@ -32,7 +35,9 @@ hex
     block + ;
 : there ( -- ta ) tdp @ ;
 : tc@ ( ta -- c ) ta>p c@ ;
-: tc! ( c ta -- ) ta>p c! update ;
+defer hook-tc!
+' noop is hook-tc!
+: tc! ( c ta -- ) hook-tc! ta>p c! update ;
 : tc, ( c -- ) there tc! 1 tdp +! ;
 : t@ ( ta -- n ) dup tc@ swap 1+ tc@ #8 lshift or ;
 : t! ( n ta -- ) 2dup tc! swap #8 rshift swap 1+ tc! ;
@@ -43,6 +48,22 @@ hex
 : origin! ( ta -- ) \ update tdp-offset like ORG pinsn
     dup tdp @ + tdp !
     tdp-offset ! ;
+
+-10 variable last-write-ta
+
+: listing-hook ( c ta -- c ta )
+    over over ( c ta )
+    dup last-write-ta @ 1+ <> ( c ta f)
+    over 0f and 0= or if
+        dup s>d
+        <# ':' hold # # # # '/' hold # # 0a hold #> type
+        dup 0f and 3 * spaces
+    else
+        space
+    then
+    last-write-ta ! s>d
+    <# # # #> type ;
+' listing-hook is hook-tc!
 
 \ in a table, for each insn in order:
 \   index of insn name n ($00-$5b)
@@ -82,12 +103,33 @@ hex
 : new-insn ( arg? opcode pfa -- )
     c@                          \ arg? opcode length
     create ( "opcode-name" -- )
-    c, c,                      \ store: length, opcode
+    c, c,                       \ store: length, opcode
   does> asm-insn ;
 
 \ Define a new address mode
-: address-mode ( len ":name" -- )
+: address-mode-simple ( len ":name" -- )
     create c, does> new-insn ;
+
+: address-mode ( len ":name" -- )
+    \ Should work identical to address-mode-simple, but
+    \ tests the implementation's ability to correctly handle
+    \ multiple levels of create/does>
+
+    create ( ":name" ) c,
+
+  does> ( arg? opcode pfa -- )  \ Adding a new instruction
+    c@                          \   arg? opcode length
+    create ( "opcode-name" -- )
+    c, c,                       \   store: length, opcode
+
+  does> ( arg? pfa -- )         \ Assembling that insn
+    dup c@ swap 1+ c@           \   retrieve: length opcode
+    tc,                         \   write opcode: length
+    1- ?dup if                  \   retrieve argument and
+        0 ?do                   \     use bytes
+            dup 0ff and tc,
+            8 rshift
+        loop drop then ;
 
 \ cf. https://github.com/scotws/tasm65816/
 \         blob/master/tasm65816.fs#L334
@@ -295,7 +337,7 @@ hex
 0df :lx   cmp.lx   0e7 :dil  sbc.dil  0ef :l    sbc.l
 
 : sep.# ( i8flags -- )
-    0c2 tc, dup tc,
+    0e2 tc, dup tc,
     dup 020 and if 1 asm-m ! then
     dup 010 and if 1 asm-x ! then
     drop ;
@@ -392,9 +434,23 @@ ap" TCDTCSTDCTRBTSBTSCTSXTXATXSTXYTYATYXWAIWDMXBAXCE"
         then
     then ;
 
-: !_if ( x -- ) _if <> if #-22 throw then ;
-: !_begin ( x -- ) _begin <> if #-22 throw then ;
-: !_while ( x -- ) _while <> if #-22 throw then ;
+#-22 constant control-structure-mismatch
+
+: csmcheck ( control-enum "name" -- )
+    \ Do a #-22 throw unless the enum matches.
+    create ,
+  does> ( maybecont pfa -- )
+    @ <> if
+        control-structure-mismatch throw
+    then ;
+
+_if    csmcheck !_if
+_begin csmcheck !_begin
+_while csmcheck !_while
+
+\ : !_if ( x -- ) _if <> if #-22 throw then ;
+\ : !_begin ( x -- ) _begin <> if #-22 throw then ;
+\ : !_while ( x -- ) _while <> if #-22 throw then ;
 
 : (placeholder) there ;
 
@@ -415,3 +471,5 @@ ap" TCDTCSTDCTRBTSBTSCTSXTXATXSTXYTYATYXWAIWDMXBAXCE"
 : then, ( ta _if -- ) !_if there swap patch-branch ;
 : while, ( ta _begin cc -- ta ta _while ) swap !_begin if, swap _while ;
 : repeat, ( ta ta _while -- ) !_while again, then, ;
+
+warnings !
