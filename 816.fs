@@ -244,7 +244,7 @@ defer hook-tc!
 
 018 :.    clc..    020 :a    jsr.a    028 :.    plp..
 019 :ay   ora.ay   021 :dxi  and.dxi  029 :#m   and.#m
-01a :.    inc..    022 :l    jsr.l    02a :.    rol..a
+01a :.    inc..    022 :l    jsr.l    02a :.    rol..
 01b :.    tcs..    023 :s    and.s    02b :.    pld..
 01c :a    trb.a    024 :d    bit.d    02c :a    bit.a
 01d :ax   ora.ax   025 :d    and.d    02d :a    and.a
@@ -416,7 +416,7 @@ ap" TCDTCSTDCTRBTSBTSCTSXTXATXSTXYTYATYXWAIWDMXBAXCE"
 0 enum: pl mi vc vs cc cs ne eq ;enum
 
 : condbranch ( ta condition -- )
-    5 lshift tc,
+    5 lshift 10 or tc,
     arg-rel8 ;
 
 : notcc ( condition -- condition )
