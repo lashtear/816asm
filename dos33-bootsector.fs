@@ -1,6 +1,4 @@
-\ An 816 forth
-
-\ boot sector for running on IIgs
+\ Dos 3.3 boot sector fake
 
 include 816.fs
 hex flush
