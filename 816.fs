@@ -15,6 +15,14 @@
 \            origin!        update target dp vs target assembly
 \                               origin offset
 
+\ get-current ( wid )
+\ vocabulary 816asm also 816asm definitions
+\ ... \ define helper words
+\ ( wid ) set-current \ restore original (i.e., public) compilation wordlist
+\ ... \ define the public (i.e., API) words
+\     \ they can refer to the helper words
+\ previous \ restore original search order (helper words become invisible)
+
 warnings @
 0 warnings !
 
@@ -31,7 +39,7 @@ hex
 
 : ta>p ( ta -- a ) \ there-address to pointer
     tdp-offset @ - 0 max
-    dup $3ff and swap #10 rshift
+    dup 3ff and swap #10 rshift
     block + ;
 : there ( -- ta ) tdp @ ;
 : tc@ ( ta -- c ) ta>p c@ ;
@@ -89,33 +97,8 @@ defer hook-tc!
 \ variable known-modes known-modes !
 \ \ known-modes dup @ dup , 1+ swap !
 
-\ Use an opcode to assemble an instruction
-: asm-insn ( arg? pfa -- )
-    dup c@ swap 1+ c@          \ retrieve: length opcode
-    tc,                        \ write opcode: length
-    1- ?dup if
-        0 ?do
-            dup 0ff and tc,
-            8 rshift
-        loop drop then ;
-
-\ Define a new instruction
-: new-insn ( arg? opcode pfa -- )
-    c@                          \ arg? opcode length
-    create ( "opcode-name" -- )
-    c, c,                       \ store: length, opcode
-  does> asm-insn ;
-
-\ Define a new address mode
-: address-mode-simple ( len ":name" -- )
-    create c, does> new-insn ;
-
-: address-mode ( len ":name" -- )
-    \ Should work identical to address-mode-simple, but
-    \ tests the implementation's ability to correctly handle
-    \ multiple levels of create/does>
-
-    create ( ":name" ) c,
+: address-mode ( len ":name"--) \ Adding a new address-mode
+    create ( ":name" ) c,       \   grab name, store len
 
   does> ( arg? opcode pfa -- )  \ Adding a new instruction
     c@                          \   arg? opcode length
@@ -225,7 +208,7 @@ defer hook-tc!
 
 : :rr create c,
     does> ( addr pfa -- )
-      c@ tc, there 1+ -        \ reladdr
+      c@ tc, there 2 + -       \ reladdr
       dup -8000 7FFF within if
           t, else
           drop abort" rel16 too large"
@@ -366,7 +349,7 @@ defer hook-tc!
         18 ( clc ) of 0 asm-e ! endof
         38 ( sec ) of set-emulation endof
         >r
-        there 3 - c@ case
+        there 3 - tc@ case
             0e2 ( sep ) of there 2 - tc@ 1 and if
                     set-emulation else
                     state-lost then endof
@@ -394,11 +377,11 @@ defer hook-tc!
     move ;
 
 bigstring insns
-ap" ADCANDASLBCCBCSBEQBITBMIBNEBPLBRABRKBRLBVCBVSCLCCLDCLICLV"
-ap" CMPCOPCPXCPYDECDEXDEYEORINCINXINYJMPJMLJSLJSRLDALDXLDYLSR"
-ap" MVNMVPNOPORAPEAPEIPERPHAPHBPHDPHKPHPPHXPHYPLAPLBPLDPLPPLX"
-ap" PLYREPROLRORRTIRTLRTSSBCSECSEDSEISEPSTASTPSTXSTYSTZTAXTAY"
-ap" TCDTCSTDCTRBTSBTSCTSXTXATXSTXYTYATYXWAIWDMXBAXCE"
+ap" adcandaslbccbcsbeqbitbmibnebplbrabrkbrlbvcbvsclccldcliclv"
+ap" cmpcopcpxcpydecdexdeyeorincinxinyjmpjmljsljsrldaldxldylsr"
+ap" mvnmvpnoporapeapeiperphaphbphdphkphpphxphyplaplbpldplpplx"
+ap" plyreprolrorrtirtlrtssbcsecsedseisepstastpstxstystztaxtay"
+ap" tcdtcstdctrbtsbtsctsxtxatxstxytyatyxwaiwdmxbaxce"
 
 : n>inst ( n -- addr len )
     insns drop swap            \ addr n
@@ -411,13 +394,23 @@ ap" TCDTCSTDCTRBTSBTSCTSXTXATXSTXYTYATYXWAIWDMXBAXCE"
             restore-input drop dup constant 1+ repeat
     abandon-input drop ;
 
-0aae1 enum: _if _begin _while ;enum
+0aae1 enum: _if _begin _while _ifl _beginl _whilel ;enum
 
 0 enum: pl mi vc vs cc cs ne eq ;enum
 
 : condbranch ( ta condition -- )
     5 lshift 10 or tc,
     arg-rel8 ;
+
+: condbranch-long ( ta condition -- )
+    if, leap then, ;
+
+\ e.g. bar cc cb-l:
+\ there-ptr
+\  bcs foo (2 bytes, foo unimportant)
+\  brl bar (3 bytes, what needs patch)
+\ foo ...
+
 
 : notcc ( condition -- condition )
     1 xor ;
@@ -444,18 +437,22 @@ ap" TCDTCSTDCTRBTSBTSCTSXTXATXSTXYTYATYXWAIWDMXBAXCE"
         control-structure-mismatch throw
     then ;
 
-_if    csmcheck !_if
-_begin csmcheck !_begin
-_while csmcheck !_while
-
-\ : !_if ( x -- ) _if <> if #-22 throw then ;
-\ : !_begin ( x -- ) _begin <> if #-22 throw then ;
-\ : !_while ( x -- ) _while <> if #-22 throw then ;
-
-: (placeholder) there ;
+_if     csmcheck !_if
+_begin  csmcheck !_begin
+_while  csmcheck !_while
+_ifl    csmcheck !_ifl
+_beginl csmcheck !_beginl
+_whilel csmcheck !_whilel
 
 : patch-branch ( dest ta -- )
+    \ Patch the short branch instruction at ta to target dest.
     >r r@ 2 + - r> 1+ tc! ;
+
+: patch-branch-long ( dest ta -- )
+    \ Patch the brl.rr insn at ta to dest.
+    dup tc@ 082 <> if
+        abort" attempt to long patch non brl" then
+    >r r@ 3 + - r> 1+ t! ; 
 
 : begin, ( -- ta _begin )
     there _begin ;
@@ -463,13 +460,21 @@ _while csmcheck !_while
     swap !_begin notcc condbranch ;
 : again, ( ta _begin -- ) !_begin leap ;
 : if, ( cc -- ta _if )
-    notcc (placeholder) swap condbranch
+    notcc there swap condbranch
     there 2 - _if ;
 : else, ( ta _if -- ta _if )
-    !_if (placeholder) bra.r
+    !_if there bra.r
     there 2 - swap there swap patch-branch _if ;
 : then, ( ta _if -- ) !_if there swap patch-branch ;
 : while, ( ta _begin cc -- ta ta _while ) swap !_begin if, swap _while ;
 : repeat, ( ta ta _while -- ) !_while again, then, ;
+
+: ifl, ( cc -- ta _ifl )
+    notcc there swap condbranch-long
+    there 3 - _ifl ;
+: elsel, ( ta _ifl -- ta _ifl )
+    !_ifl there brl.rr
+    there 3 - swap there swap patch-branch-long _ifl ;
+: thenl, ( ta _ifl -- ) !_if there swap patch-branch-long ;
 
 warnings !
