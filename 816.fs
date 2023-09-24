@@ -381,11 +381,30 @@ ap" adcandaslbccbcsbeqbitbmibnebplbrabrkbrlbvcbvsclccldcliclv"
 ap" cmpcopcpxcpydecdexdeyeorincinxinyjmpjmljsljsrldaldxldylsr"
 ap" mvnmvpnoporapeapeiperphaphbphdphkphpphxphyplaplbpldplpplx"
 ap" plyreprolrorrtirtlrtssbcsecsedseisepstastpstxstystztaxtay"
-ap" tcdtcstdctrbtsbtsctsxtxatxstxytyatyxwaiwdmxbaxce"
+ap" tcdtcstdctrbtsbtsctsxtxatxstxytyatyxwaiwdmxbaxce???"
 
 : n>inst ( n -- addr len )
     insns drop swap            \ addr n
     3 * + 3 ;                  \ addr 3
+
+: ascii-fold-up ( c -- c )
+    dup 'a' '{' within if 20 - then ;
+
+: ascii-fold-down ( c -- c )
+    dup 'A' '[' within if 20 + then ;
+
+: inst>n ( addr len -- n )
+    3 <> if
+        drop #92 else
+        92 0 do
+            dup 3 i n>inst compare 0= if
+                drop i leave
+            then
+        loop
+        dup #92 > if
+            drop #92
+        then
+    then ;
 
 : abandon-input ( ... n -- ) 0 do drop loop ;
 : enum: ( i -- )
@@ -402,15 +421,20 @@ ap" tcdtcstdctrbtsbtsctsxtxatxstxytyatyxwaiwdmxbaxce"
     5 lshift 10 or tc,
     arg-rel8 ;
 
-: condbranch-long ( ta condition -- )
-    if, leap then, ;
-
 \ e.g. bar cc cb-l:
 \ there-ptr
-\  bcs foo (2 bytes, foo unimportant)
+\  bcs +3 (2 bytes)
 \  brl bar (3 bytes, what needs patch)
-\ foo ...
+\ ...
 
+: is-short-branch ( opcode -- f )
+    \ Identify short branch instructions.
+    dup 1f and 10 = swap 80 = or ;
+
+: patch-branch ( dest ta -- )
+    \ Patch the short branch instruction at ta to target dest.
+    assert1( dup tc@ is-short-branch )
+    >r r@ 2 + - r> 1+ tc! ;
 
 : notcc ( condition -- condition )
     1 xor ;
@@ -444,16 +468,6 @@ _ifl    csmcheck !_ifl
 _beginl csmcheck !_beginl
 _whilel csmcheck !_whilel
 
-: patch-branch ( dest ta -- )
-    \ Patch the short branch instruction at ta to target dest.
-    >r r@ 2 + - r> 1+ tc! ;
-
-: patch-branch-long ( dest ta -- )
-    \ Patch the brl.rr insn at ta to dest.
-    dup tc@ 082 <> if
-        abort" attempt to long patch non brl" then
-    >r r@ 3 + - r> 1+ t! ; 
-
 : begin, ( -- ta _begin )
     there _begin ;
 : until, ( ta _begin cc -- )
@@ -468,6 +482,17 @@ _whilel csmcheck !_whilel
 : then, ( ta _if -- ) !_if there swap patch-branch ;
 : while, ( ta _begin cc -- ta ta _while ) swap !_begin if, swap _while ;
 : repeat, ( ta ta _while -- ) !_while again, then, ;
+
+: condbranch-long ( ta condition -- )
+    if, brl.rr then, ;
+
+: is-long-branch ( opcode -- f )
+    82 = ;
+
+: patch-branch-long ( dest ta -- )
+    \ Patch the brl.rr insn at ta to dest.
+    assert1( dup tc@ is-long-branch )
+    >r r@ 3 + - r> 1+ t! ;
 
 : ifl, ( cc -- ta _ifl )
     notcc there swap condbranch-long
