@@ -28,20 +28,20 @@ A Forth-based assembler for 65c816 and other 6502-family processors
 
 ## Similar prior work
 
-* Forth in general, especially early FigForth
+* Forth in general, especially early FIGForth. The FIGForth model 6502 implementation had a wickedly clever little assembler, though that one specified addressing-mode in stateful prefix words.
 * Brad Rodriguez's excellent articles on writing assemblers in Forth: https://www.bradrodriguez.com/papers/tcjassem.txt etc.
 * Scot Stevenson's excellent "A Typist's 65816 Assembler" https://github.com/scotws/tasm65816/ - very similar goals and design choices, strongest inspiration for doing this
 
 Relative to `scotws`'s assembler, this one uses colon (`:`) to separate instruction mnemonic and addressing mode; Forth likes to parse unknown symbols as numbers in whatever number base is in use, so things like `ADC.A` rightfully generate warnings in better forth compilers.
 
 Additionally the modes are shuffled a bit:
-| --- | --- |
-| tasm65816-style | 816asm-style |
-| (blank absolute) | :a |
-| .a (accumulator) | :. (bundled into implied) |
-| .x | :ax |
-| .y | :ay |
-| .il | :ail |
+| tasm65816-style  | 816asm-style      |
+|------------------|-------------------|
+| (blank absolute) | :a                |
+| .a (accumulator) | :. (into implied) |
+| .x               | :ax               |
+| .y               | :ay               |
+| .il              | :ail              |
 
 A variety of instructions are spelled a bit different where convenient, but most forms are accepted.  (NMOS, CMOS, and 816 are all active at once, which is usually not desirable)
 
@@ -122,3 +122,134 @@ $ gforth examples/dos33-bootsector.fs
 08E0:EA EA EA EA EA EA EA EA EA EA EA EA EA EA EA EA
 08F0:EA EA EA EA EA EA EA EA EA EA EA EA EA 00 B6 09
 ```
+
+## Documentation
+
+Mnemonics are suffixed by their address mode:
+
+| Mode name                         | Insn Width | 816asm style    | Traditional style                  |
+|-----------------------------------|------------|-----------------|------------------------------------|
+| absolute                          | 3          | `:a`            | `0000`                             |
+| absolute-indexed-x                | 3          | `:ax`           | `0000,X`                           |
+| absolute-indexed-y                | 3          | `:ay`           | `0000,Y`                           |
+| long-absolute                     | 4          | `:l`            | `000000`                           |
+| long-absolute-indexed-x           | 4          | `:lx`           | `000000,X`                         |
+| absolute-indirect                 | 3          | `:ai`           | `(0000)`                           |
+| absolute-indexed-x-indirect       | 3          | `:axi`          | `(0000,X)`                         |
+| absolute-indirect-long            | 3          | `:ail`          | `[0000]`                           |
+| direct                            | 2          | `:d`            | `00`                               |
+| direct-indexed-x                  | 2          | `:dx`           | `00,X`                             |
+| direct-indexed-y                  | 2          | `:dy`           | `00,Y`                             |
+| direct-indirect                   | 2          | `:di`           | `(00)`                             |
+| direct-indexed-x-indirect         | 2          | `:dxi`          | `(00,X)`                           |
+| direct-indirect-indexed-y         | 2          | `:diy`          | `(00),Y`                           |
+| direct-indirect-long              | 2          | `:dil`          | `[00]`                             |
+| direct-indirect-long-indexex-y    | 2          | `:dily`         | `[00],y`                           |
+| immediate-8                       | 2          | `:#`            | `#00`                              |
+| immediate-16                      | 3          | `:##`           | `#0000`                            |
+| implied                           | 1          | `:.`            | (empty or A)                       |
+| stack-relative                    | 2          | `:s`            | `00,S`                             |
+| stack-relative-indirect-indexed-y | 2          | `:siy`          | `(00,s),y`                         |
+| block-move                        | 3          | `:=`            | `00,00`                            |
+| immediate-m-size                  | 2 or 3     | `:#m`           | `#00` or `#0000`                   |
+| immediate-x-size                  | 2 or 3     | `:#x`           | `#00` or `#0000`                   |
+| relative-8                        | 2          | `:r`            | (usually by label, but +/- `00`)   |
+| relative-16                       | 3          | `:rr`           | (usually by label, but +/- `0000`) |
+| rockwell-bit-op                   | 2          | `:rw` or `0:d`  | `0 00`                             |
+| rockwell-branch                   | 2          | `:rwb` or `0:d` | `0 00`                             |
+
+### Control flow
+
+6502 condition codes are mapped to flag labels:
+
+| Name           | Flag |
+|----------------|------|
+| plus           | pl/  |
+| minus          | mi/  |
+| oVerflow clear | vc/  |
+| oVerflow set   | vs/  |
+| carry clear    | cc/  |
+| carry set      | cs/  |
+| not equal      | ne/  |
+| equal          | eq/  |
+| less than      | lt/  |
+| greater equal  | ge/  |
+
+With the `condbranch` word selecting the right branch instruction for the flag.  Normally, `condbranch` is instead called by the structured condition words `if,`, `else,`, `then,` which append the appropriate instructions with necessary backpatching:
+
+```
+'A' cmp:#m eq/ if,
+    ...code run when accumulator held 'A'...
+then,
+```
+
+Or
+
+```
+'B' cmp:#m eq/ if,
+    ...code run when accumulator held 'B'...
+else,
+    ...code run otherwise...
+then,
+```
+
+Or even arbitrary nesting, as in the `detect-sim.fs` example:
+
+```
+'N' cmp:#m eq/ if,             \ Quacks like NMOS so far
+    cli:. sed:.                \ Check for broken decimal
+    90 lda:#m 10 adc:#m
+    cld:. sei:. cs/ if,
+        'N' lda:#m             \ Decimal works
+        rol:. ror:.            \ Check for broken ROR
+        cc/ if,
+            'O' lda:#m         \ No ROR implemented!
+        then,
+    else,
+        'd' lda:#m             \ Decimal missing like 2A03
+    then,
+then,
+```
+
+Looping is similar, with `begin,`, `until,`, `again,`, `while,`,  and `repeat,`, which work in the traditional Forth way.  Back-references for these are held on the host-Forth's parameter stack along with matching sentinels for structure error detection.
+
+Infinite loop:
+```
+begin,
+again,
+```
+
+Loop until condition met:
+```
+begin,
+    ...code that leaves flags register set...
+cc/ until,
+```
+
+More conventional while-loops:
+```
+begin,
+    ...code that leaves flags register set...
+cc/ while,
+    ...
+repeat,
+```
+
+On 816 there are long-branch equivalents `ifl,`, `elsel,`, and `thenl,`.
+
+Processor M/X bit status is tracked where possible (constant `rep:#`, `sep:#`, and `xce:.`).  `set-emulation` returns the assembler to 6502 mode.  If necessary, the internal assembler variables `asm-m`, `asm-x`, and `asm-e` hold the assembler's understanding of the current mode for future assembly.
+
+`THERE` is the current target memory address (analogous to Forth `HERE`).  There-based primitives for memory manipulation include:
+
+| Word      | Name                                      |
+|-----------|-------------------------------------------|
+| `tc@`     | there character fetch                     |
+| `tc!`     | there character store                     |
+| `tc,`     | there character append                    |
+| `t@`      | there word (16bit LE) fetch               |
+| `t!`      | there word store                          |
+| `t,`      | there word append                         |
+| `talign`  | zeropad at there to requested alignment   |
+| `t,"`     | append an inline forth string there       |
+| `ta>p`    | convert there-address to pointer          |
+| `origin!` | update there data pointer offset like ORG |
