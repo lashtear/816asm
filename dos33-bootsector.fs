@@ -1,9 +1,9 @@
 \ Dos 3.3 boot sector fake
 
-include 816.fs
+include 816w2.fs
 hex flush
 
-: output-filename s" forth.bin" ;
+: output-filename s" dos33-boot-sector.bin" ;
 
 #-514 constant no-such-file
 
@@ -13,7 +13,8 @@ output-filename delete-file ?dup [if]
     drop
 [then]
 
-use forth.bin
+use dos33-boot-sector.bin
+forth also 816asm
 set-emulation
 0 tdp !
 
@@ -42,7 +43,7 @@ set-emulation
 \ This assembles a bit-for-bit replica of the dos3.3 boot
 \ sector, minus the patch area.
 
-0000800 origin!
+800 origin!
       1 tc,
 there constant entry ( $0801 )
 
@@ -50,9 +51,9 @@ there constant entry ( $0801 )
 \ call the c600 rom to load additional sectors, with the
 \ results continuing to jump to this address.  Separate
 \ things out by seeing what we just read.
-data_ptr 1+ lda.d
-9 cmp.#m
-eq if,
+data_ptr 1+ lda:d
+9 cmp:#m
+eq/ if,
 
     \ Nope, this is the first run through the loop.
 
@@ -60,7 +61,7 @@ eq if,
     \ number of the Disk ][ controller, which is ideal for
     \ accessing e.g. c080 + n0 for I/O.  Here we divide by
     \ 16 for 0n, so that we can combine with c000 to access
-    \ cn00, for e.g. c600-cfff, where the controller rom
+    \ cn00, for e.g. c600-c6ff, where the controller rom
     \ resides.  ReadSectorBase is the address of the
     \ ReadSector routine minus the slot offset.
 
@@ -68,36 +69,36 @@ eq if,
     \ with slot6, but conceivably some mad fool or emulator
     \ user has multiple disk][ interface cards and we'd
     \ better hit the right one.
-    slot_index lda.d
-    lsr.. lsr.. lsr.. lsr.. ( divide by 16 )
+    slot_index lda:d
+    lsr:. lsr:. lsr:. lsr:. ( divide by 16 )
 
-    ReadSectorBase 8 rshift ora.#m
-    read_func 1+ sta.d
-    ReadSectorBase 0ff and lda.#m
-    read_func sta.d
-    clc..
-    read_buf_hi lda.a
-    sectors_to_read adc.a
-    read_buf_hi sta.a
+    ReadSectorBase 8 rshift ora:#m
+    read_func 1+ sta:d
+    ReadSectorBase 0ff and lda:#m
+    read_func sta:d
+    clc:.
+    read_buf_hi lda:a
+    sectors_to_read adc:a
+    read_buf_hi sta:a
 then,
 
-sectors_to_read ldx.a
-pl if,
-    interleave_tab lda.ax
-    sector sta.d
-    sectors_to_read dec.a
-    read_buf_hi lda.a
-    data_ptr 1+ sta.d
-    read_buf_hi dec.a
-    slot_index ldx.d
-    read_func jmp.ai
+sectors_to_read ldx:a
+pl/ if,
+    interleave_tab lda:ax
+    sector sta:d
+    sectors_to_read dec:a
+    read_buf_hi lda:a
+    data_ptr 1+ sta:d
+    read_buf_hi dec:a
+    slot_index ldx:d
+    read_func jmp:ai
 then,
 
-read_buf_hi dup inc.a inc.a
-MON_SETKBD jsr.a
-MON_SETVID jsr.a
-slot_index ldx.d
-entry_addr jmp.ai
+read_buf_hi dup inc:a inc:a
+MON_SETKBD jsr:a
+MON_SETVID jsr:a
+slot_index ldx:d
+entry_addr jmp:ai
 
 \ interleave_tab talign
 
@@ -130,14 +131,12 @@ generate-empty-patch
 
 \ Track 0 Sector 1
 
-
-
-flush
+cr flush
 
 variable fileid
 
 output-filename r/w open-file throw fileid !
-100 0 fileid @ resize-file throw
+100 #16 * #35 * 0 fileid @ resize-file throw
 fileid @ close-file throw
 
 bye

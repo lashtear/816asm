@@ -234,6 +234,8 @@ defer hook-tc!
 01e :ax   asl.ax   026 :d    rol.d    02e :a    rol.a
 01f :lx   ora.lx   027 :dil  and.dil  02f :l    and.l
 
+01a :.    ina..
+
 030 :r    bmi.r    038 :.    sec..    040 :.    rti..
 031 :diy  and.diy  039 :ay   and.ay   041 :dxi  eor.dxi
 032 :di   and.di   03a :.    dec..    042 :#    wdm.#
@@ -242,6 +244,8 @@ defer hook-tc!
 035 :dx   and.dx   03d :ax   and.ax   045 :d    eor.d
 036 :dx   rol.dx   03e :ax   rol.ax   046 :d    lsr.d
 037 :dily and.dily 03f :lx   and.lx   047 :dil  eor.dil
+
+03a :.    dea..
 
 048 :.    pha..    050 :r    bvc.r    058 :.    cli..
 049 :#m   eor.#m   051 :diy  eor.diy  059 :ay   eor.ay
@@ -286,6 +290,8 @@ defer hook-tc!
 096 :dy   stx.dy   09e :ax   stz.ax   0a6 :d    ldx.d
 097 :dily sta.dily 09f :lx   sta.lx   0a7 :dil  lda.dil
 
+090 :r    blt.r
+
 0a8 :.    tay..    0b0 :r    bcs.r    0b8 :.    clv..
 0a9 :#m   lda.#m   0b1 :diy  lda.diy  0b9 :ay   lda.ay
 0aa :.    tax..    0b2 :di   lda.di   0ba :.    tsx..
@@ -294,6 +300,8 @@ defer hook-tc!
 0ad :a    lda.a    0b5 :dx   lda.dx   0bd :ax   lda.ax
 0ae :a    ldx.a    0b6 :dy   ldx.dy   0be :ay   ldx.ay
 0af :l    lda.l    0b7 :dily lda.dily 0bf :lx   lda.lx
+
+0b0 :r    bge.r
 
 0c0 :#x   cpy.#x   0c8 :.    iny..    0d0 :r    bne.r
 0c1 :dxi  cmp.dxi  0c9 :#m   cmp.#m   0d1 :diy  cmp.diy
@@ -309,6 +317,9 @@ defer hook-tc!
     dup 020 and if 0 asm-m ! then
     dup 010 and if 0 asm-x ! then
     drop ;
+
+0c9 :#m   cpa.#m
+
 
 0d8 :.    cld..    0e0 :#x   cpx.#x   0e8 :.    inx..
 0d9 :ay   cmp.ay   0e1 :dxi  sbc.dxi  0e9 :#m   sbc.#m
@@ -416,6 +427,8 @@ ap" tcdtcstdctrbtsbtsctsxtxatxstxytyatyxwaiwdmxbaxce???"
 0aae1 enum: _if _begin _while _ifl _beginl _whilel ;enum
 
 0 enum: pl mi vc vs cc cs ne eq ;enum
+4 constant lt
+5 constant ge
 
 : condbranch ( ta condition -- )
     5 lshift 10 or tc,
