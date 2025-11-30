@@ -1,7 +1,7 @@
 \ Adapted from http://forum.6502.org/viewtopic.php?f=2&t=2263
 \ also cf. http://forum.6502.org/viewtopic.php?f=2&t=5931
 
-include 816w2.fs
+include ../816.fs
 hex flush
 
 : output-filename s" detect-sim.bin" ;

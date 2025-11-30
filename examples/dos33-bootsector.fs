@@ -1,6 +1,6 @@
 \ Dos 3.3 boot sector fake
 
-include 816w2.fs
+include ../816.fs
 hex flush
 
 : output-filename s" dos33-boot-sector.bin" ;
